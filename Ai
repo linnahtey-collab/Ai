@@ -1,0 +1,56 @@
+// --- 1. Particle Geometry Generator ---
+const shapes = {
+  sphere: () => new THREE.SphereGeometry(1, 32, 32),
+  heart: () => { /* Custom Shape Logic */ },
+  saturn: () => { /* Torus + Sphere Logic */ },
+  flower: () => { /* TorusKnot Logic */ }
+};
+
+// --- 2. Hand Tracking Setup ---
+const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5 });
+
+hands.onResults((results) => {
+  if (results.multiHandLandmarks.length > 0) {
+    const landmarks = results.multiHandLandmarks[0];
+    
+    // Calculate Spread (Depth)
+    const depth = landmarks[8].z; // Index tip Z
+    updateParticleSpread(Math.abs(depth) * 10);
+
+    // Calculate Rotation (X/Y)
+    particleGroup.rotation.y = landmarks[9].x * Math.PI * 2;
+    particleGroup.rotation.x = landmarks[9].y * Math.PI * 2;
+
+    // Calculate Pinch (Scale)
+    const pinchDist = getDistance(landmarks[4], landmarks[8]);
+    const scaleVal = THREE.MathUtils.mapLinear(pinchDist, 0.05, 0.2, 0.5, 2);
+    particleGroup.scale.set(scaleVal, scaleVal, scaleVal);
+  }
+});
+
+// --- 3. The Shader (For Real-time Performance) ---
+const particleMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uTime: { value: 0 },
+    uSpread: { value: 0 },
+    uColor: { value: new THREE.Color('#ff0000') }
+  },
+  vertexShader: `
+    uniform float uSpread;
+    void main() {
+      // Add randomness to the explosion
+      vec3 newPosition = position + (normalize(position) * uSpread * (fract(sin(dot(position.xyz, vec3(12.9898,78.233,45.164))) * 43758.5453)));
+      vec4 mvPosition = modelViewMatrix * vec4(newPosition, 1.0);
+      gl_PointSize = 5.0 * (1.0 / -mvPosition.z);
+      gl_Position = projectionMatrix * mvPosition;
+    }
+  `,
+  fragmentShader: `
+    uniform vec3 uColor;
+    void main() {
+      if (length(gl_PointCoord - vec2(0.5)) > 0.5) discard;
+      gl_FragColor = vec4(uColor, 1.0);
+    }
+  `
+});
